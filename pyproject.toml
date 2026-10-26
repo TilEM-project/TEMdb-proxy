@@ -19,6 +19,9 @@ dependencies = [
 temdb-proxy = "temdb_proxy.__main__:main"
 
 [project.optional-dependencies]
+dev = [
+    "bump-my-version>=1,<2",
+]
 test = [
     "pytest>=8,<10",
     "httpx>=0.28,<1",
@@ -29,3 +32,20 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 include = ["temdb_proxy*"]
+
+[tool.bumpversion]
+current_version = "0.1.0"
+commit = true
+tag = true
+tag_name = "v{new_version}"
+message = "Bump version: {current_version} -> {new_version}"
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "temdb_proxy/app.py"
+search = 'version="{current_version}"'
+replace = 'version="{new_version}"'
