@@ -17,6 +17,7 @@ from temdb.models import (
     StorageProtocol,
 )
 
+from temdb_proxy import storage
 from temdb_proxy.storage import config, s3_client
 
 logger = getLogger(__name__)
