@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from logging import getLogger
 from typing import Annotated, TypedDict
 
+from botocore.client import BaseClient
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
@@ -18,6 +19,7 @@ logger = getLogger(__name__)
 
 class AppState(TypedDict):
     temdb_client: TEMdbClient
+    s3_client: BaseClient
 
 
 @asynccontextmanager
@@ -25,7 +27,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[AppState]:
     async with TEMdbClient(
         base_url=os.environ.get("TEMDB_BASE_URL", "https://temdb.tilem.org"),
     ) as client:
-        yield {"temdb_client": client}
+        storage_client = await run_in_threadpool(s3_client)
+        try:
+            yield {"temdb_client": client, "s3_client": storage_client}
+        finally:
+            await run_in_threadpool(storage_client.close)
 
 
 def get_temdb_client(request: Request) -> TEMdbClient:
@@ -34,22 +40,28 @@ def get_temdb_client(request: Request) -> TEMdbClient:
 
 TEMdbClientDependency = Annotated[TEMdbClient, Depends(get_temdb_client)]
 
+
+def get_s3_client(request: Request) -> BaseClient:
+    return request.state.s3_client
+
+
+S3ClientDependency = Annotated[BaseClient, Depends(get_s3_client)]
+
 app = FastAPI(title="TEMdb Proxy", version="0.1.0", lifespan=lifespan)
 
 
 async def image_storage_operation(
-    operation: str, location: FileObject | FileObjectRequest, expiration: int | None = None
+    client: BaseClient, operation: str, location: FileObject | FileObjectRequest, expiration: int | None = None
 ) -> str | None:
     def execute() -> str | None:
-        with s3_client() as client:
-            if operation == "delete_object":
-                client.delete_object(Bucket=location.bucket, Key=location.key)
-                return None
-            return client.generate_presigned_url(
-                operation,
-                Params={"Bucket": location.bucket, "Key": location.key},
-                ExpiresIn=expiration,
-            )
+        if operation == "delete_object":
+            client.delete_object(Bucket=location.bucket, Key=location.key)
+            return None
+        return client.generate_presigned_url(
+            operation,
+            Params={"Bucket": location.bucket, "Key": location.key},
+            ExpiresIn=expiration,
+        )
 
     return await run_in_threadpool(execute)
 
@@ -61,7 +73,7 @@ async def handle_temdb_error(request: Request, error: TEMdbServerError) -> JSONR
 
 @app.get("/sections/{section_id}/image")
 async def section_image_get_url(
-        section_id: str, client: TEMdbClientDependency, expiration: int | None = Query(None, gt=0, description="expiration time in seconds for the presigned URL")
+        section_id: str, client: TEMdbClientDependency, s3: S3ClientDependency, expiration: int | None = Query(None, gt=0, description="expiration time in seconds for the presigned URL")
 ) -> FileObjectResponse:
     """
     Get the image for a specific section.
@@ -89,7 +101,7 @@ async def section_image_get_url(
         raise HTTPException(status_code=501, detail="Only S3 storage protocol is supported locally")
     expiration = expiration if expiration is not None else config.default_presigned_url_expiration
     try:
-        presigned_url = await image_storage_operation("get_object", storage_location, expiration)
+        presigned_url = await image_storage_operation(s3, "get_object", storage_location, expiration)
     except (BotoCoreError, ClientError) as e:
         logger.error(f"Failed to generate presigned URL for section '{section_id}': {e}")
         raise HTTPException(status_code=500, detail=f"Failed to generate presigned URL for section '{section_id}'")
@@ -101,7 +113,7 @@ async def section_image_get_url(
 
 
 @app.delete("/sections/{section_id}/image", status_code=204)
-async def delete_section_image(section_id: str, client: TEMdbClientDependency) -> None:
+async def delete_section_image(section_id: str, client: TEMdbClientDependency, s3: S3ClientDependency) -> None:
     """
     Delete the image for a specific section.
 
@@ -127,7 +139,7 @@ async def delete_section_image(section_id: str, client: TEMdbClientDependency) -
     if storage_location.protocol != StorageProtocol.S3:
         raise HTTPException(status_code=501, detail="Only S3 storage protocol is supported locally")
     try:
-        await image_storage_operation("delete_object", storage_location)
+        await image_storage_operation(s3, "delete_object", storage_location)
     except (BotoCoreError, ClientError) as e:
         logger.error(f"Failed to delete image for section '{section_id}': {e}")
         raise HTTPException(status_code=500, detail=f"Failed to delete image for section '{section_id}'")
@@ -139,7 +151,7 @@ async def delete_section_image(section_id: str, client: TEMdbClientDependency) -
 
 
 @app.post("/sections/{section_id}/image", status_code=201)
-async def section_image_put_url(section_id: str, client: TEMdbClientDependency, storage_location: FileObjectRequest | None = Body(None, description="Storage location details for the image")) -> FileObjectResponse:
+async def section_image_put_url(section_id: str, client: TEMdbClientDependency, s3: S3ClientDependency, storage_location: FileObjectRequest | None = Body(None, description="Storage location details for the image")) -> FileObjectResponse:
     """
     Get a presigned URL for uploading an image for a specific section.
 
@@ -204,7 +216,7 @@ async def section_image_put_url(section_id: str, client: TEMdbClientDependency, 
         raise HTTPException(status_code=422, detail="Expiration must be positive")
     storage_location.expiration = storage_location.expiration or config.default_presigned_url_expiration
     try:
-        presigned_url = await image_storage_operation("put_object", storage_location, storage_location.expiration)
+        presigned_url = await image_storage_operation(s3, "put_object", storage_location, storage_location.expiration)
     except (BotoCoreError, ClientError) as e:
         logger.error(f"Failed to generate presigned URL for section '{section_id}': {e}")
         raise HTTPException(status_code=500, detail=f"Failed to generate presigned URL for section '{section_id}'")
@@ -224,6 +236,7 @@ async def tile_image_get_url(
     acquisition_id: str,
     tile_id: str,
     client: TEMdbClientDependency,
+    s3: S3ClientDependency,
     expiration: int | None = Query(None, gt=0, description="Expiration time in seconds"),
 ) -> FileObjectResponse:
     tile = await client.acquisition.get_tile(acquisition_id, tile_id)
@@ -238,7 +251,7 @@ async def tile_image_get_url(
         raise HTTPException(status_code=501, detail="Only S3 storage protocol is supported locally")
     expiration = expiration if expiration is not None else config.default_presigned_url_expiration
     try:
-        url = await image_storage_operation("get_object", storage_location, expiration)
+        url = await image_storage_operation(s3, "get_object", storage_location, expiration)
     except (BotoCoreError, ClientError) as error:
         logger.exception("Failed to generate presigned URL for tile '%s'", tile_id)
         raise HTTPException(status_code=500, detail="Failed to generate presigned URL") from error
@@ -247,7 +260,7 @@ async def tile_image_get_url(
 
 @app.delete("/acquisitions/{acquisition_id}/tiles/{tile_id}/image", status_code=204)
 async def delete_tile_image(
-    acquisition_id: str, tile_id: str, client: TEMdbClientDependency
+    acquisition_id: str, tile_id: str, client: TEMdbClientDependency, s3: S3ClientDependency
 ) -> None:
     tile = await client.acquisition.get_tile(acquisition_id, tile_id)
     if tile is None:
@@ -261,7 +274,7 @@ async def delete_tile_image(
     if storage_location.protocol != StorageProtocol.S3:
         raise HTTPException(status_code=501, detail="Only S3 storage protocol is supported locally")
     try:
-        await image_storage_operation("delete_object", storage_location)
+        await image_storage_operation(s3, "delete_object", storage_location)
     except (BotoCoreError, ClientError) as error:
         logger.exception("Failed to delete image for tile '%s'", tile_id)
         raise HTTPException(status_code=500, detail="Failed to delete image") from error
@@ -273,6 +286,7 @@ async def tile_image_put_url(
     acquisition_id: str,
     tile_id: str,
     client: TEMdbClientDependency,
+    s3: S3ClientDependency,
     storage_location: FileObjectRequest | None = Body(None, description="Storage location for the tile image"),
 ) -> FileObjectResponse:
     tile = await client.acquisition.get_tile(acquisition_id, tile_id)
@@ -316,7 +330,7 @@ async def tile_image_put_url(
         raise HTTPException(status_code=422, detail="Expiration must be positive")
     storage_location.expiration = storage_location.expiration or config.default_presigned_url_expiration
     try:
-        url = await image_storage_operation("put_object", storage_location, storage_location.expiration)
+        url = await image_storage_operation(s3, "put_object", storage_location, storage_location.expiration)
     except (BotoCoreError, ClientError) as error:
         logger.exception("Failed to generate upload URL for tile '%s'", tile_id)
         raise HTTPException(status_code=500, detail="Failed to generate presigned URL") from error

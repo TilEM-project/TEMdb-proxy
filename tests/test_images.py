@@ -47,7 +47,6 @@ def image_api(request, monkeypatch):
     record = SimpleNamespace(**{field: None}, cutting_session_id="session")
     get.return_value = record
     storage = MagicMock()
-    storage.__enter__.return_value = storage
     storage.generate_presigned_url.return_value = "https://signed.example/image"
     monkeypatch.setattr(app_module, "s3_client", lambda: storage)
     monkeypatch.setattr(app_module.config, "s3_server", LOCAL_SERVER)
@@ -95,6 +94,15 @@ def test_download_default_expiration(image_api):
     response = image_api.http.get(image_api.path)
     assert response.status_code == 200
     assert response.json()["expiration"] == 3600
+
+
+def test_storage_client_reused_across_requests(image_api):
+    api = image_api
+    set_image(api)
+    for _ in range(2):
+        assert api.http.get(api.path).status_code == 200
+    assert api.storage.generate_presigned_url.call_count == 2
+    api.storage.close.assert_not_called()
 
 
 @pytest.mark.parametrize("method", ["GET", "DELETE"])

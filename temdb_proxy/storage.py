@@ -2,6 +2,7 @@ import os
 from dataclasses import dataclass, field
 
 import boto3
+from botocore.client import BaseClient
 from temdb.models import StorageDefault
 
 
@@ -24,5 +25,5 @@ class StorageConfig:
 config = StorageConfig()
 
 
-def s3_client():
+def s3_client() -> BaseClient:
     return boto3.client("s3", endpoint_url=config.s3_server)
