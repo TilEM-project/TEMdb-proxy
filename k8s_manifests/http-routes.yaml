@@ -1,0 +1,17 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: temdb-proxy-routes
+spec:
+  parentRefs:
+    - name: nginx-gateway
+  hostnames:
+    - "temdb.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: temdb-router-service
+          port: 80

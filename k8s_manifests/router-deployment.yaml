@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temdb-router
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: temdb-router
+  template:
+    metadata:
+      labels:
+        app: temdb-router
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.28-alpine
+          env:
+            - name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS
+              value: "1"
+            - name: NGINX_ENVSUBST_FILTER
+              value: "^NGINX_LOCAL_RESOLVERS$"
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: http
+          livenessProbe:
+            tcpSocket:
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/templates
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: temdb-router-config

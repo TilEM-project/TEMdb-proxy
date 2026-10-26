@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temdb-router-config
+data:
+  default.conf.template: |
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s;
+
+    upstream remote_temdb {
+        zone remote_temdb 64k;
+        server temdb.tilem.org:443 resolve;
+    }
+
+    map $http_x_forwarded_proto $forwarded_proto {
+        default $http_x_forwarded_proto;
+        "" $scheme;
+    }
+
+    server {
+        listen 80;
+        server_name _;
+
+        client_max_body_size 0;
+        proxy_http_version 1.1;
+        set $upstream_host $http_host;
+        proxy_set_header Host $upstream_host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header X-Forwarded-Host $http_host;
+
+        location ~ ^.*/(sections/[^/]+/image|acquisitions/[^/]+/tiles/[^/]+/image|acquisitions/[^/]+/tiles/images)$ {
+            proxy_pass http://temdb-proxy-service:80;
+        }
+
+        location / {
+            set $upstream_host temdb.tilem.org;
+            proxy_ssl_server_name on;
+            proxy_ssl_name temdb.tilem.org;
+            proxy_ssl_verify on;
+            proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+            proxy_pass https://remote_temdb;
+        }
+    }

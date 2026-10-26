@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temdb-proxy
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: temdb-proxy
+  template:
+    metadata:
+      labels:
+        app: temdb-proxy
+    spec:
+      containers:
+        - name: temdb-proxy
+          image: temdb-proxy:latest
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            tcpSocket:
+              port: 80
+          livenessProbe:
+            tcpSocket:
+              port: 80
