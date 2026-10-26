@@ -7,6 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY pyproject.toml ./
+COPY LICENSE ./
 COPY temdb_proxy/ ./temdb_proxy/
 RUN pip install .
 

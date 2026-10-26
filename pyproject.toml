@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "temdb-proxy"
 version = "0.1.0"
 description = "FastAPI server for the TEMdb image proxy"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115,<1",
