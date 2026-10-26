@@ -201,6 +201,7 @@ async def section_image_put_url(
         section_id (str): The ID of the section.
         storage_location (FileObjectRequest): The storage_location body containing the file object details.
     """
+    orig_request = storage_location.model_copy(deep=True) if storage_location else None
     try:
         section = await client.section.get(section_id)
     except TEMdbServerError as e:
@@ -263,7 +264,7 @@ async def section_image_put_url(
         try:
             return await client.section.put_image_url(
                 section_id,
-                storage_location.model_copy(update={"key": "/" + storage_location.key}),
+                orig_request,
             )
         except TEMdbServerError as e:
             raise HTTPException(status_code=e.code, detail=str(e)) from e
@@ -407,6 +408,7 @@ async def tile_image_put_url(
         None, description="Storage location for the tile image"
     ),
 ) -> FileObjectResponse:
+    orig_request = storage_location.model_copy(deep=True) if storage_location else None
     try:
         tile = await client.acquisition.get_tile(acquisition_id, tile_id)
     except TEMdbServerError as e:
@@ -463,7 +465,7 @@ async def tile_image_put_url(
             return await client.acquisition.put_image_url(
                 acquisition_id,
                 tile_id,
-                storage_location.model_copy(update={"key": "/" + storage_location.key}),
+                orig_request,
             )
         except TEMdbServerError as e:
             raise HTTPException(status_code=e.code, detail=str(e)) from e

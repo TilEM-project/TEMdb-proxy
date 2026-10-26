@@ -215,12 +215,7 @@ def test_remote_storage_delegation(image_api, method, attribute):
         api.resource.delete_image.assert_awaited_once_with(*api.ids)
         assert response.content == b""
     else:
-        api.resource.put_image_url.assert_awaited_once()
-        forwarded = api.resource.put_image_url.await_args.args[-1]
-        if api.field == "optical_image":
-            assert forwarded is None
-        else:
-            assert forwarded.key == "/folder/image.tif"
+        api.resource.put_image_url.assert_awaited_once_with(*api.ids, None)
     api.storage.generate_presigned_url.assert_not_called()
     api.storage.delete_object.assert_not_called()
     api.update.assert_not_awaited()
