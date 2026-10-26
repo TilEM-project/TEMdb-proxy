@@ -8,13 +8,20 @@ from temdb.models import StorageDefault
 
 @dataclass
 class StorageConfig:
-    s3_server: str | None = field(default_factory=lambda: os.environ.get("TEMDB_S3_SERVER"))
+    s3_server: str | None = field(
+        default_factory=lambda: os.environ.get("TEMDB_S3_SERVER")
+    )
     default_presigned_url_expiration: int = field(
-        default_factory=lambda: int(os.environ.get("TEMDB_DEFAULT_PRESIGNED_URL_EXPIRATION", "3600"))
+        default_factory=lambda: int(
+            os.environ.get("TEMDB_DEFAULT_PRESIGNED_URL_EXPIRATION", "3600")
+        )
     )
     default_storage: StorageDefault | None = field(
-        default_factory=lambda: StorageDefault.model_validate_json(os.environ["TEMDB_DEFAULT_STORAGE"])
-        if "TEMDB_DEFAULT_STORAGE" in os.environ else None
+        default_factory=lambda: (
+            StorageDefault.model_validate_json(os.environ["TEMDB_DEFAULT_STORAGE"])
+            if "TEMDB_DEFAULT_STORAGE" in os.environ
+            else None
+        )
     )
 
     def __post_init__(self) -> None:

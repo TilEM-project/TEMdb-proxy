@@ -34,16 +34,26 @@ def image_api(request, monkeypatch):
             delete_image=AsyncMock(),
             update_tile=AsyncMock(),
         ),
-        cutting_session=SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(block_id="block"))),
-        block=SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(default_storage=None))),
-        dataset=SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(default_storage=None))),
+        cutting_session=SimpleNamespace(
+            get=AsyncMock(return_value=SimpleNamespace(block_id="block"))
+        ),
+        block=SimpleNamespace(
+            get=AsyncMock(return_value=SimpleNamespace(default_storage=None))
+        ),
+        dataset=SimpleNamespace(
+            get=AsyncMock(return_value=SimpleNamespace(default_storage=None))
+        ),
     )
     resource = client.section if kind == "section" else client.acquisition
     get = resource.get if kind == "section" else resource.get_tile
     update = resource.update if kind == "section" else resource.update_tile
     field = "optical_image" if kind == "section" else "image"
     ids = ("section",) if kind == "section" else ("acquisition", "tile")
-    path = "/sections/section/image" if kind == "section" else "/acquisitions/acquisition/tiles/tile/image"
+    path = (
+        "/sections/section/image"
+        if kind == "section"
+        else "/acquisitions/acquisition/tiles/tile/image"
+    )
     record = SimpleNamespace(**{field: None}, cutting_session_id="session")
     get.return_value = record
     storage = MagicMock()
@@ -59,8 +69,16 @@ def image_api(request, monkeypatch):
             constructor.return_value.__aexit__ = AsyncMock(return_value=False)
             with TestClient(app) as http:
                 yield SimpleNamespace(
-                    http=http, path=path, client=client, resource=resource, get=get,
-                    update=update, field=field, ids=ids, record=record, storage=storage,
+                    http=http,
+                    path=path,
+                    client=client,
+                    resource=resource,
+                    get=get,
+                    update=update,
+                    field=field,
+                    ids=ids,
+                    record=record,
+                    storage=storage,
                     defaults=client.block if kind == "section" else client.dataset,
                 )
     finally:
@@ -68,7 +86,9 @@ def image_api(request, monkeypatch):
 
 
 def location(server=LOCAL_SERVER):
-    return FileObject(protocol="s3", server=server, bucket="images", key="folder/image.tif")
+    return FileObject(
+        protocol="s3", server=server, bucket="images", key="folder/image.tif"
+    )
 
 
 def set_image(api, server=LOCAL_SERVER):
@@ -84,7 +104,9 @@ def test_local_download_uses_requested_expiration(image_api):
     assert response.status_code == 200
     assert response.json()["expiration"] == 120
     api.storage.generate_presigned_url.assert_called_once_with(
-        "get_object", Params={"Bucket": "images", "Key": "folder/image.tif"}, ExpiresIn=120
+        "get_object",
+        Params={"Bucket": "images", "Key": "folder/image.tif"},
+        ExpiresIn=120,
     )
     api.resource.get_image_url.assert_not_awaited()
 
@@ -127,14 +149,19 @@ def test_upstream_errors_preserve_status(image_api, method):
     assert response.json()["detail"] == "upstream unavailable"
 
 
-@pytest.mark.parametrize("method,attribute", [
-    ("GET", "get_image_url"), ("POST", "put_image_url"), ("DELETE", "delete_image")
-])
+@pytest.mark.parametrize(
+    "method,attribute",
+    [("GET", "get_image_url"), ("POST", "put_image_url"), ("DELETE", "delete_image")],
+)
 def test_remote_storage_delegation(image_api, method, attribute):
     api = image_api
     image = set_image(api, REMOTE_SERVER)
-    delegated = FileObjectResponse(url="https://remote.example/signed", expiration=300, **image.model_dump())
-    getattr(api.resource, attribute).return_value = None if method == "DELETE" else delegated
+    delegated = FileObjectResponse(
+        url="https://remote.example/signed", expiration=300, **image.model_dump()
+    )
+    getattr(api.resource, attribute).return_value = (
+        None if method == "DELETE" else delegated
+    )
     response = api.http.request(method, api.path)
     assert response.status_code == {"GET": 200, "POST": 201, "DELETE": 204}[method]
     if method == "GET":
@@ -157,7 +184,9 @@ def test_local_delete_clears_metadata(image_api):
     response = api.http.delete(api.path)
     assert response.status_code == 204
     assert response.content == b""
-    api.storage.delete_object.assert_called_once_with(Bucket="images", Key="folder/image.tif")
+    api.storage.delete_object.assert_called_once_with(
+        Bucket="images", Key="folder/image.tif"
+    )
     api.update.assert_awaited_once_with(*api.ids, **{api.field: None})
 
 
@@ -165,7 +194,9 @@ def test_local_delete_clears_metadata(image_api):
 def test_storage_failure_does_not_update_metadata(image_api, method):
     api = image_api
     set_image(api)
-    error = ClientError({"Error": {"Code": "AccessDenied", "Message": "denied"}}, "GetObject")
+    error = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "denied"}}, "GetObject"
+    )
     api.storage.generate_presigned_url.side_effect = error
     api.storage.delete_object.side_effect = error
     response = api.http.request(method, api.path)
@@ -187,7 +218,9 @@ def test_upload_existing_location_without_mutating_record(image_api):
     assert original.model_dump() == before
     api.update.assert_awaited_once_with(*api.ids, **{api.field: before})
     api.storage.generate_presigned_url.assert_called_once_with(
-        "put_object", Params={"Bucket": "images", "Key": "folder/image.tif"}, ExpiresIn=3600
+        "put_object",
+        Params={"Bucket": "images", "Key": "folder/image.tif"},
+        ExpiresIn=3600,
     )
 
 
@@ -200,17 +233,31 @@ def test_upload_applies_parent_defaults(image_api):
     assert response.status_code == 201
     assert response.json()["expiration"] == 90
     assert response.json()["bucket"] == "images"
-    api.update.assert_awaited_once_with(*api.ids, **{
-        api.field: {"protocol": "s3", "server": LOCAL_SERVER, "bucket": "images", "key": "new.tif"}
-    })
+    api.update.assert_awaited_once_with(
+        *api.ids,
+        **{
+            api.field: {
+                "protocol": "s3",
+                "server": LOCAL_SERVER,
+                "bucket": "images",
+                "key": "new.tif",
+            }
+        },
+    )
 
 
 def test_upload_cannot_change_existing_location(image_api):
     api = image_api
     set_image(api)
-    response = api.http.post(api.path, json={
-        "protocol": "s3", "server": LOCAL_SERVER, "bucket": "images", "key": "/different.tif"
-    })
+    response = api.http.post(
+        api.path,
+        json={
+            "protocol": "s3",
+            "server": LOCAL_SERVER,
+            "bucket": "images",
+            "key": "/different.tif",
+        },
+    )
     assert response.status_code == 400
     api.update.assert_not_awaited()
     api.storage.generate_presigned_url.assert_not_called()
@@ -218,7 +265,12 @@ def test_upload_cannot_change_existing_location(image_api):
 
 @pytest.mark.parametrize("expiration", [0, -1])
 def test_invalid_download_expiration(image_api, expiration):
-    assert image_api.http.get(image_api.path, params={"expiration": expiration}).status_code == 422
+    assert (
+        image_api.http.get(
+            image_api.path, params={"expiration": expiration}
+        ).status_code
+        == 422
+    )
 
 
 def test_upload_metadata_update_failure(image_api):
@@ -255,9 +307,13 @@ def test_missing_storage_defaults_parent(image_api):
 def test_global_storage_defaults(image_api, monkeypatch):
     from temdb_proxy.app import config
 
-    monkeypatch.setattr(config, "default_storage", StorageDefault(
-        protocol="s3", server=LOCAL_SERVER, bucket="global-images", expiration=60
-    ))
+    monkeypatch.setattr(
+        config,
+        "default_storage",
+        StorageDefault(
+            protocol="s3", server=LOCAL_SERVER, bucket="global-images", expiration=60
+        ),
+    )
     response = image_api.http.post(image_api.path, json={"key": "new.tif"})
     assert response.status_code == 201
     assert response.json()["bucket"] == "global-images"
@@ -267,17 +323,25 @@ def test_global_storage_defaults(image_api, monkeypatch):
 @pytest.mark.parametrize("expiration", [0, -1])
 def test_invalid_upload_expiration(image_api, expiration):
     set_image(image_api)
-    response = image_api.http.post(image_api.path, json={
-        "protocol": "s3", "server": LOCAL_SERVER, "bucket": "images",
-        "key": "/folder/image.tif", "expiration": expiration,
-    })
+    response = image_api.http.post(
+        image_api.path,
+        json={
+            "protocol": "s3",
+            "server": LOCAL_SERVER,
+            "bucket": "images",
+            "key": "/folder/image.tif",
+            "expiration": expiration,
+        },
+    )
     assert response.status_code == 422
     image_api.update.assert_not_awaited()
 
 
 def test_remote_error_propagated(image_api):
     set_image(image_api, REMOTE_SERVER)
-    image_api.resource.get_image_url.side_effect = TEMdbServerError("permission denied", 403)
+    image_api.resource.get_image_url.side_effect = TEMdbServerError(
+        "permission denied", 403
+    )
     response = image_api.http.get(image_api.path)
     assert response.status_code == 403
     assert response.json()["detail"] == "permission denied"
