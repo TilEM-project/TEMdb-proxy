@@ -31,6 +31,7 @@ data:
         proxy_set_header X-Forwarded-Host $http_host;
 
         location ~ ^.*/(sections/[^/]+/image|acquisitions/[^/]+/tiles/[^/]+/image|acquisitions/[^/]+/tiles/images)$ {
+            rewrite ^/api/v2/(.*)$ /$1 break;
             proxy_pass http://temdb-proxy-service:80;
         }
 
