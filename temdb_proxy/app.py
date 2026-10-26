@@ -315,7 +315,10 @@ async def tile_image_get_url(
         None, gt=0, description="Expiration time in seconds"
     ),
 ) -> FileObjectResponse:
-    tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    try:
+        tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    except TEMdbServerError as e:
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
     if tile is None:
         raise HTTPException(status_code=404, detail=f"Tile '{tile_id}' not found")
     storage_location = tile.image
@@ -324,9 +327,12 @@ async def tile_image_get_url(
             status_code=404, detail=f"Tile '{tile_id}' does not have an image"
         )
     if storage_location.server != config.s3_server:
-        return await client.acquisition.get_image_url(
-            acquisition_id, tile_id, expiration=expiration
-        )
+        try:
+            return await client.acquisition.get_image_url(
+                acquisition_id, tile_id, expiration=expiration
+            )
+        except TEMdbServerError as e:
+            raise HTTPException(status_code=e.code, detail=str(e)) from e
     if storage_location.protocol != StorageProtocol.S3:
         raise HTTPException(
             status_code=501, detail="Only S3 storage protocol is supported locally"
@@ -357,7 +363,10 @@ async def delete_tile_image(
     client: TEMdbClientDependency,
     s3: S3ClientDependency,
 ) -> None:
-    tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    try:
+        tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    except TEMdbServerError as e:
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
     if tile is None:
         raise HTTPException(status_code=404, detail=f"Tile '{tile_id}' not found")
     storage_location = tile.image
@@ -366,7 +375,10 @@ async def delete_tile_image(
             status_code=404, detail=f"Tile '{tile_id}' does not have an image"
         )
     if storage_location.server != config.s3_server:
-        await client.acquisition.delete_image(acquisition_id, tile_id)
+        try:
+            await client.acquisition.delete_image(acquisition_id, tile_id)
+        except TEMdbServerError as e:
+            raise HTTPException(status_code=e.code, detail=str(e)) from e
         return
     if storage_location.protocol != StorageProtocol.S3:
         raise HTTPException(
@@ -377,7 +389,11 @@ async def delete_tile_image(
     except (BotoCoreError, ClientError) as error:
         logger.exception("Failed to delete image for tile '%s'", tile_id)
         raise HTTPException(status_code=500, detail="Failed to delete image") from error
-    await client.acquisition.update_tile(acquisition_id, tile_id, image=None)
+    try:
+        await client.acquisition.update_tile(acquisition_id, tile_id, image=None)
+    except TEMdbServerError as e:
+        logger.error(f"Failed to update tile '{tile_id}' after deleting image: {e}")
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
 
 
 @app.post("/acquisitions/{acquisition_id}/tiles/{tile_id}/image", status_code=201)
@@ -390,7 +406,10 @@ async def tile_image_put_url(
         None, description="Storage location for the tile image"
     ),
 ) -> FileObjectResponse:
-    tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    try:
+        tile = await client.acquisition.get_tile(acquisition_id, tile_id)
+    except TEMdbServerError as e:
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
     if tile is None:
         raise HTTPException(status_code=404, detail=f"Tile '{tile_id}' not found")
     if storage_location is None and tile.image is None:
@@ -406,14 +425,20 @@ async def tile_image_put_url(
         for key, val in storage_location.model_dump().items()
         if key != "server"
     ):
-        acquisition = await client.acquisition.get(acquisition_id)
+        try:
+            acquisition = await client.acquisition.get(acquisition_id)
+        except TEMdbServerError as e:
+            raise HTTPException(status_code=e.code, detail=str(e)) from e
         if acquisition is None:
             raise HTTPException(
                 status_code=404, detail=f"Acquisition '{acquisition_id}' not found"
             )
         if acquisition.dataset_id is None:
             raise HTTPException(status_code=400, detail="Acquisition has no dataset")
-        dataset = await client.dataset.get(acquisition.dataset_id)
+        try:
+            dataset = await client.dataset.get(acquisition.dataset_id)
+        except TEMdbServerError as e:
+            raise HTTPException(status_code=e.code, detail=str(e)) from e
         if dataset is None:
             raise HTTPException(
                 status_code=404, detail=f"Dataset '{acquisition.dataset_id}' not found"
@@ -433,11 +458,14 @@ async def tile_image_put_url(
             detail="Delete the existing image before changing its location",
         )
     if storage_location.server != config.s3_server:
-        return await client.acquisition.put_image_url(
-            acquisition_id,
-            tile_id,
-            storage_location.model_copy(update={"key": "/" + storage_location.key}),
-        )
+        try:
+            return await client.acquisition.put_image_url(
+                acquisition_id,
+                tile_id,
+                storage_location.model_copy(update={"key": "/" + storage_location.key}),
+            )
+        except TEMdbServerError as e:
+            raise HTTPException(status_code=e.code, detail=str(e)) from e
     if storage_location.protocol != StorageProtocol.S3:
         raise HTTPException(
             status_code=501, detail="Only S3 storage protocol is supported locally"
@@ -458,9 +486,13 @@ async def tile_image_put_url(
         raise HTTPException(
             status_code=500, detail="Failed to generate presigned URL"
         ) from error
-    await client.acquisition.update_tile(
-        acquisition_id,
-        tile_id,
-        image=storage_location.model_dump(exclude={"expiration"}),
-    )
+    try:
+        await client.acquisition.update_tile(
+            acquisition_id,
+            tile_id,
+            image=storage_location.model_dump(exclude={"expiration"}),
+        )
+    except TEMdbServerError as e:
+        logger.error(f"Failed to update tile '{tile_id}' with new image location: {e}")
+        raise HTTPException(status_code=e.code, detail=str(e)) from e
     return FileObjectResponse(url=url, **storage_location.model_dump())

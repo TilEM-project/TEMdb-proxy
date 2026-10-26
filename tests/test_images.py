@@ -1,9 +1,11 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from botocore.exceptions import ClientError, NoCredentialsError
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from temdb.client import TEMdbServerError
 from temdb.models import FileObject, FileObjectResponse, StorageDefault, StorageProtocol
 
@@ -11,6 +13,49 @@ from temdb_proxy.app import app, get_temdb_client
 
 LOCAL_SERVER = "https://local-storage.example"
 REMOTE_SERVER = "https://remote-storage.example"
+
+
+@pytest.mark.parametrize("handler_name,method,remote,new_image", [
+    ("tile_image_get_url", "get_tile", False, False),
+    ("tile_image_get_url", "get_image_url", True, False),
+    ("delete_tile_image", "get_tile", False, False),
+    ("delete_tile_image", "delete_image", True, False),
+    ("delete_tile_image", "update_tile", False, False),
+    ("tile_image_put_url", "get_tile", False, False),
+    ("tile_image_put_url", "get", False, True),
+    ("tile_image_put_url", "dataset.get", False, True),
+    ("tile_image_put_url", "put_image_url", True, False),
+    ("tile_image_put_url", "update_tile", False, False),
+])
+def test_tile_calls_translate_errors_without_global_handler(
+    monkeypatch, handler_name, method, remote, new_image
+):
+    from temdb_proxy import app as app_module
+    from temdb.models import FileObjectRequest
+
+    client = MagicMock()
+    client.acquisition.get_tile = AsyncMock(return_value=SimpleNamespace(
+        image=None if new_image else location(REMOTE_SERVER if remote else LOCAL_SERVER)
+    ))
+    client.acquisition.get = AsyncMock(return_value=SimpleNamespace(dataset_id="dataset"))
+    error = TEMdbServerError("remote request failed", 503)
+    resource = client.dataset if method == "dataset.get" else client.acquisition
+    setattr(resource, method.split(".")[-1], AsyncMock(side_effect=error))
+    monkeypatch.setattr(app_module.config, "s3_server", LOCAL_SERVER)
+    monkeypatch.setattr(
+        app_module, "image_storage_operation", AsyncMock(return_value="https://signed.example/image")
+    )
+    kwargs = {"acquisition_id": "acquisition", "tile_id": "tile", "client": client, "s3": MagicMock()}
+    if handler_name == "tile_image_get_url":
+        kwargs["expiration"] = 60
+    elif handler_name == "tile_image_put_url":
+        kwargs["storage_location"] = FileObjectRequest(key="new.tif") if new_image else None
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(getattr(app_module, handler_name)(**kwargs))
+    assert caught.value.status_code == 503
+    assert caught.value.detail == "remote request failed"
+    assert caught.value.__cause__ is error
 
 
 @pytest.fixture(params=["section", "tile"])
@@ -172,7 +217,10 @@ def test_remote_storage_delegation(image_api, method, attribute):
     else:
         api.resource.put_image_url.assert_awaited_once()
         forwarded = api.resource.put_image_url.await_args.args[-1]
-        assert forwarded.key == "/folder/image.tif"
+        if api.field == "optical_image":
+            assert forwarded is None
+        else:
+            assert forwarded.key == "/folder/image.tif"
     api.storage.generate_presigned_url.assert_not_called()
     api.storage.delete_object.assert_not_called()
     api.update.assert_not_awaited()
