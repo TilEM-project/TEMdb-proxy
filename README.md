@@ -169,8 +169,9 @@ python -m pytest -q
 
 GitHub Actions runs tests on Python 3.11-3.13 for every push and pull request.
 After tests pass, every push builds and publishes
-`ghcr.io/<owner>/<repo>:<commit-sha>`. Pushing a `vX.Y.Z` tag additionally
-publishes `ghcr.io/<owner>/<repo>:X.Y.Z` and `:latest`.
+`ghcr.io/<owner>/<repo>:<short-sha>` (the first 7 characters of the commit
+hash). Pushing a `vX.Y.Z` tag additionally publishes
+`ghcr.io/<owner>/<repo>:X.Y.Z` and `:latest`.
 
 To create a release from a clean Git working tree:
 
