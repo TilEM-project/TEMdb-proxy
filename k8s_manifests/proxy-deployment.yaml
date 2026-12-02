@@ -2,20 +2,42 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: temdb-proxy
+  namespace: aibs-connectomics
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: temdb-proxy
+      service: temdb-proxy
   template:
     metadata:
       labels:
-        app: temdb-proxy
+        service: temdb-proxy
     spec:
+      imagePullSecrets:
+        - name: ghcr-secrets
       containers:
         - name: temdb-proxy
-          image: temdb-proxy:latest
-          imagePullPolicy: Never
+          image: ghcr.io/tilem-project/temdb-proxy:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: TEMDB_BASE_URL
+              value: https://temdb.tile.org
+            - name: TEMDB_S3_SERVER
+              value: "aidc-ceph1-prd.corp.alleninstitute.org:8000"
+            - name: TEMDB_DEFAULT_STORAGE
+              value: '{"server": "aidc-ceph1-prd.corp.alleninstitute.org:8000"}'
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: temdb-ceph-cradentials
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: temdb-ceph-cradentials
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
           ports:
             - containerPort: 80
           readinessProbe:
@@ -24,3 +46,12 @@ spec:
           livenessProbe:
             tcpSocket:
               port: 80
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+      restartPolicy: Always

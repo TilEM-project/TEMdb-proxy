@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: temdb-proxy-service
+  name: temdb-proxy
+  namespace: aibs-connectomics
 spec:
-  type: ClusterIP
   selector:
-    app: temdb-proxy
+    service: temdb-proxy
   ports:
     - protocol: TCP
       port: 80

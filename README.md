@@ -168,11 +168,14 @@ python -m pytest -q
 ```
 
 GitHub Actions runs tests on Python 3.11-3.13 for every push and pull request.
-Tag pushes build and publish `ghcr.io/<owner>/<repo>:<tag>` after tests pass.
+After tests pass, every push builds and publishes
+`ghcr.io/<owner>/<repo>:<commit-sha>`. Pushing a `vX.Y.Z` tag additionally
+publishes `ghcr.io/<owner>/<repo>:X.Y.Z` and `:latest`.
 
 To create a release from a clean Git working tree:
 
 ```bash
+pip install -e '.[dev]'
 bump-my-version bump patch  # or minor / major
 git push --follow-tags
 ```
