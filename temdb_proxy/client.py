@@ -28,6 +28,9 @@ class TEMdbUseKeyClient(TEMdbClient):
             "temdb_client_headers", default={}
         )
 
+    async def __aenter__(self):
+        return self
+
     @asynccontextmanager
     async def use_headers(self, headers: dict[str, str]):
         token = self._headers.set({**self._headers.get(), **headers})
