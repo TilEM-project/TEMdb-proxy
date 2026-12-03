@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from typing import Any
 
-from httpx import AsyncBaseTransport
+from httpx import AsyncBaseTransport, Headers
 from temdb.client import TEMdbClient, TEMdbServerError
 from fastapi import HTTPException
 
@@ -44,10 +45,21 @@ class TEMdbUseKeyClient(TEMdbClient):
         async with self.use_headers({"Authorization": f"Bearer {api_key}", "X-API-Key": api_key}):
             yield
 
-    async def _api_request(self, method: str, endpoint: str, **kwargs):
+    async def _async_request(
+        self, method: str, endpoint: str, *, with_headers: bool = False, **kwargs,
+    ) -> dict[str, Any] | list[Any] | tuple[dict[str, Any] | list[Any], Headers]:
         headers = self._headers.get().copy()
         headers.update(kwargs.pop("headers", {}))
+        return await super()._async_request(
+            method,
+            endpoint,
+            with_headers=with_headers,
+            headers=headers,
+            **kwargs,
+        )
+
+    async def _api_request(self, method: str, endpoint: str, **kwargs):
         try:
-            return await super()._api_request(method, endpoint, headers=headers, **kwargs)
+            return await super()._api_request(method, endpoint, **kwargs)
         except TEMdbServerError as e:
             raise HTTPException(status_code=e.code, detail=f"Error from {self.raw_base_url}: {e}") from e

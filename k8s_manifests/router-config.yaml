@@ -46,6 +46,15 @@ data:
             proxy_pass http://temdb-proxy:80;
         }
 
+        location ~ ^.*/contract$ {
+            rewrite ^/api/v2/(.*)$ /$1 break;
+            proxy_pass http://temdb-proxy:80;
+        }
+
+        location = /health {
+            proxy_pass http://temdb-proxy:80;
+        }
+
         location / {
             set $upstream_host temdb.tilem.org;
             proxy_ssl_server_name on;

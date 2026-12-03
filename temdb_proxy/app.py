@@ -4,11 +4,12 @@ from functools import wraps
 from inspect import Parameter, signature
 from logging import getLogger
 from typing import Annotated, Any, TypedDict
+import importlib.metadata
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, status, Header
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
-from temdb.client import TEMdbServerError
+from temdb.client import TEMdbServerError, TEMdbContractError
 from temdb.models import (
     FileObject,
     FileObjectRequest,
@@ -16,6 +17,7 @@ from temdb.models import (
     StorageProtocol,
     SectionImage,
     acquisition,
+    Contract,
 )
 from temdb.server.storage import StorageClientManager
 
@@ -596,3 +598,31 @@ async def tile_image_delete(
 
     await storage_client_manager.delete(storage_location)
     await client.acquisition.update_tile(acquisition_id, tile_id, image=None)
+
+
+@app.get("/contract", response_model=Contract)
+@use_api_key
+async def contract(client: TEMdbClientDependency):
+    try:
+        contract = await client.check_contract()
+    except TEMdbContractError as e:
+        raise HTTPException(500, f"Contract check failed between TEMdbProxy and remote TEMdb server: {e}")
+    return {
+        "api": "v2",
+        "server_version": contract["server_version"],
+        "models_version": contract["models_version"],
+        # "proxy_server_version": app.version,
+        # "proxy_model_version": importlib.metadata.version("temdb-models"),
+    }
+
+
+@app.get("/health")
+@use_api_key
+async def health(client: TEMdbClientDependency):
+    """Health check endpoint to verify connectivity with the TEMdb server."""
+    try:
+        health = await client.health_check()
+    except TEMdbServerError as e:
+        raise HTTPException(status_code=e.code, detail=f"Error from {client.raw_base_url}: {e}") from e
+    health["proxy_status"] = "ok"
+    return health
