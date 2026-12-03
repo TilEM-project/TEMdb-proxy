@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: nginx
-          image: nginx:1.28-alpine
+          image: nginxinc/nginx-unprivileged:1.28-alpine
           imagePullPolicy: IfNotPresent
           env:
             - name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS
@@ -23,7 +23,8 @@ spec:
             - name: NGINX_ENVSUBST_FILTER
               value: "^NGINX_LOCAL_RESOLVERS$"
           ports:
-            - containerPort: 80
+            - name: http
+              containerPort: 8080
               protocol: TCP
           readinessProbe:
             tcpSocket:
@@ -41,6 +42,8 @@ spec:
               drop:
                 - ALL
             runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
             seccompProfile:
               type: RuntimeDefault
       restartPolicy: Always

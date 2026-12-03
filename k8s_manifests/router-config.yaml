@@ -18,7 +18,7 @@ data:
     }
 
     server {
-        listen 80;
+        listen 8080;
         server_name _;
 
         client_max_body_size 0;
@@ -33,17 +33,17 @@ data:
 
         location ~ ^.*/sections/[^/]+/images/[^/]+$ {
             rewrite ^/api/v2/(.*)$ /$1 break;
-            proxy_pass http://temdb-proxy-service:80;
+            proxy_pass http://temdb-proxy:80;
         }
 
         location ~ ^.*/acquisition/[^/]+/tiles/images.*$ {
             rewrite ^/api/v2/(.*)$ /$1 break;
-            proxy_pass http://temdb-proxy-service:80;
+            proxy_pass http://temdb-proxy:80;
         }
 
         location ~ ^.*/acquisition/[^/]+/tiles/[^/]+/image$ {
             rewrite ^/api/v2/(.*)$ /$1 break;
-            proxy_pass http://temdb-proxy-service:80;
+            proxy_pass http://temdb-proxy:80;
         }
 
         location / {

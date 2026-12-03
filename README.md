@@ -82,7 +82,7 @@ uvicorn temdb_proxy.app:app --host 127.0.0.1 --port 8000 --reload
 
 Interactive API documentation is available at <http://127.0.0.1:8000/docs>.
 The `temdb-proxy` command and `python -m temdb_proxy` instead bind to
-`0.0.0.0:80`.
+`0.0.0.0:8080`.
 
 ## Image API
 
@@ -116,7 +116,7 @@ An existing image must be deleted before changing its storage location.
 
 ```bash
 docker build -t temdb-proxy:latest .
-docker run --rm -p 8000:80 --env-file /path/to/proxy.env temdb-proxy:latest
+docker run --rm -p 8000:8080 --env-file /path/to/proxy.env temdb-proxy:latest
 ```
 
 The environment file should contain the configuration and credentials described

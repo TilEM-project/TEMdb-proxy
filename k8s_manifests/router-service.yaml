@@ -8,4 +8,4 @@ spec:
     service: temdb-router
   ports:
     - port: 80
-      targetPort: 80
+      targetPort: http
